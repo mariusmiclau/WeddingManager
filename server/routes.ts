@@ -1,0 +1,654 @@
+import type { Express, Request, Response } from "express";
+import { createServer, type Server } from "http";
+import { storage } from "./storage";
+import session from "express-session";
+import passport from "passport";
+import { Strategy as LocalStrategy } from "passport-local";
+import MemoryStore from "memorystore";
+import { 
+  insertUserSchema,
+  insertCoupleSchema,
+  insertWeddingSchema,
+  insertTimelineEventSchema,
+  insertCalendarEventSchema,
+  insertMessageTemplateSchema,
+  insertMessageSchema,
+  insertDocumentSchema,
+  loginSchema,
+  coupleOnboardingSchema,
+} from "@shared/schema";
+import { ZodError } from "zod";
+import { fromZodError } from "zod-validation-error";
+
+export async function registerRoutes(app: Express): Promise<Server> {
+  // Setup session
+  const MemoryStoreSession = MemoryStore(session);
+  
+  app.use(
+    session({
+      secret: process.env.SESSION_SECRET || "wedding-manager-secret",
+      resave: false,
+      saveUninitialized: false,
+      store: new MemoryStoreSession({
+        checkPeriod: 86400000, // prune expired entries every 24h
+      }),
+      cookie: {
+        maxAge: 24 * 60 * 60 * 1000, // 24 hours
+        secure: process.env.NODE_ENV === "production",
+      },
+    })
+  );
+  
+  // Setup passport
+  app.use(passport.initialize());
+  app.use(passport.session());
+  
+  passport.use(
+    new LocalStrategy(async (username, password, done) => {
+      try {
+        const user = await storage.getUserByUsername(username);
+        if (!user) {
+          return done(null, false, { message: "Incorrect username" });
+        }
+        if (user.password !== password) {
+          return done(null, false, { message: "Incorrect password" });
+        }
+        return done(null, user);
+      } catch (err) {
+        return done(err);
+      }
+    })
+  );
+  
+  passport.serializeUser((user: any, done) => {
+    done(null, user.id);
+  });
+  
+  passport.deserializeUser(async (id: number, done) => {
+    try {
+      const user = await storage.getUser(id);
+      done(null, user);
+    } catch (err) {
+      done(err);
+    }
+  });
+  
+  // Middleware to validate the request body against a schema
+  const validateSchema = (schema: any) => {
+    return (req: Request, res: Response, next: () => void) => {
+      try {
+        schema.parse(req.body);
+        next();
+      } catch (error) {
+        if (error instanceof ZodError) {
+          const validationError = fromZodError(error);
+          res.status(400).json({ message: validationError.message, errors: error.format() });
+        } else {
+          res.status(400).json({ message: "Invalid request body" });
+        }
+      }
+    };
+  };
+  
+  // Middleware to check if the user is authenticated
+  const isAuthenticated = (req: Request, res: Response, next: () => void) => {
+    if (req.isAuthenticated()) {
+      return next();
+    }
+    res.status(401).json({ message: "Unauthorized" });
+  };
+  
+  // Middleware to check if the user is an admin
+  const isAdmin = (req: Request, res: Response, next: () => void) => {
+    if (req.isAuthenticated() && req.user && (req.user as any).role === "admin") {
+      return next();
+    }
+    res.status(403).json({ message: "Forbidden" });
+  };
+  
+  // Authentication routes
+  app.post(
+    "/api/auth/login",
+    validateSchema(loginSchema),
+    passport.authenticate("local"),
+    (req, res) => {
+      res.json({ user: req.user });
+    }
+  );
+  
+  app.post("/api/auth/logout", (req, res) => {
+    req.logout((err) => {
+      if (err) {
+        return res.status(500).json({ message: "Error logging out" });
+      }
+      res.json({ message: "Logged out successfully" });
+    });
+  });
+  
+  app.get("/api/auth/session", (req, res) => {
+    if (req.isAuthenticated()) {
+      res.json({ authenticated: true, user: req.user });
+    } else {
+      res.json({ authenticated: false });
+    }
+  });
+  
+  // Couple onboarding
+  app.post(
+    "/api/onboarding",
+    validateSchema(coupleOnboardingSchema),
+    async (req, res) => {
+      try {
+        const formData = req.body;
+        
+        // Create user
+        const user = await storage.createUser({
+          username: formData.username,
+          password: formData.password,
+          email: formData.email,
+          fullName: formData.fullName,
+          role: "couple",
+        });
+        
+        // Create couple
+        const couple = await storage.createCouple({
+          userId: user.id,
+          partner1Name: formData.partner1Name,
+          partner1Email: formData.partner1Email,
+          partner1Phone: formData.partner1Phone || "",
+          partner1Address: formData.partner1Address || "",
+          partner2Name: formData.partner2Name,
+          partner2Email: formData.partner2Email,
+          partner2Phone: formData.partner2Phone || "",
+          partner2Address: formData.partner2Address || "",
+        });
+        
+        // Create wedding
+        const wedding = await storage.createWedding({
+          coupleId: couple.id,
+          weddingDate: formData.weddingDate,
+          weddingTime: formData.weddingTime,
+          location: formData.location,
+          officiant: formData.officiant || "",
+          status: "new",
+          route: formData.route,
+          music: formData.music || "",
+          flowers: formData.flowers,
+          bells: formData.bells,
+          receptionAtVenue: formData.receptionAtVenue,
+          notes: formData.notes || "",
+        });
+        
+        // Create initial timeline events based on the route
+        if (formData.route === "residency") {
+          await createResidencyTimelineEvents(wedding.id, formData.weddingDate);
+        } else {
+          await createBannsTimelineEvents(wedding.id, formData.weddingDate);
+        }
+        
+        res.status(201).json({
+          message: "Onboarding completed successfully",
+          user,
+          couple,
+          wedding,
+        });
+      } catch (error) {
+        res.status(500).json({ message: "Error creating account", error });
+      }
+    }
+  );
+  
+  // Wedding routes
+  app.get("/api/weddings", isAuthenticated, async (req, res) => {
+    try {
+      const user = req.user as any;
+      
+      // If admin, get all weddings
+      if (user.role === "admin") {
+        const weddings = await storage.getAllWeddings();
+        
+        // Map to include couple details
+        const weddingsWithCouples = await Promise.all(
+          weddings.map(async (wedding) => {
+            const couple = await storage.getCouple(wedding.coupleId);
+            return { ...wedding, couple };
+          })
+        );
+        
+        res.json(weddingsWithCouples);
+      } else {
+        // For couples, get only their weddings
+        const couple = await storage.getCoupleByUserId(user.id);
+        if (!couple) {
+          return res.status(404).json({ message: "Couple not found" });
+        }
+        
+        const weddings = await storage.getWeddingsByCoupleId(couple.id);
+        res.json(weddings);
+      }
+    } catch (error) {
+      res.status(500).json({ message: "Error retrieving weddings", error });
+    }
+  });
+  
+  app.get("/api/weddings/:id", isAuthenticated, async (req, res) => {
+    try {
+      const weddingId = parseInt(req.params.id);
+      const wedding = await storage.getWeddingWithDetails(weddingId);
+      
+      if (!wedding) {
+        return res.status(404).json({ message: "Wedding not found" });
+      }
+      
+      const user = req.user as any;
+      
+      // If the user is not an admin, ensure they can only access their own weddings
+      if (user.role !== "admin") {
+        const couple = await storage.getCoupleByUserId(user.id);
+        if (!couple || couple.id !== wedding.coupleId) {
+          return res.status(403).json({ message: "You don't have permission to view this wedding" });
+        }
+      }
+      
+      res.json(wedding);
+    } catch (error) {
+      res.status(500).json({ message: "Error retrieving wedding", error });
+    }
+  });
+  
+  app.post(
+    "/api/weddings",
+    isAdmin,
+    validateSchema(insertWeddingSchema),
+    async (req, res) => {
+      try {
+        const wedding = await storage.createWedding(req.body);
+        res.status(201).json(wedding);
+      } catch (error) {
+        res.status(500).json({ message: "Error creating wedding", error });
+      }
+    }
+  );
+  
+  app.patch(
+    "/api/weddings/:id",
+    isAuthenticated,
+    async (req, res) => {
+      try {
+        const weddingId = parseInt(req.params.id);
+        const wedding = await storage.getWedding(weddingId);
+        
+        if (!wedding) {
+          return res.status(404).json({ message: "Wedding not found" });
+        }
+        
+        const user = req.user as any;
+        
+        // If the user is not an admin, ensure they can only update their own weddings
+        if (user.role !== "admin") {
+          const couple = await storage.getCoupleByUserId(user.id);
+          if (!couple || couple.id !== wedding.coupleId) {
+            return res.status(403).json({ message: "You don't have permission to update this wedding" });
+          }
+        }
+        
+        const updatedWedding = await storage.updateWedding(weddingId, req.body);
+        res.json(updatedWedding);
+      } catch (error) {
+        res.status(500).json({ message: "Error updating wedding", error });
+      }
+    }
+  );
+  
+  app.delete("/api/weddings/:id", isAdmin, async (req, res) => {
+    try {
+      const weddingId = parseInt(req.params.id);
+      const result = await storage.deleteWedding(weddingId);
+      
+      if (!result) {
+        return res.status(404).json({ message: "Wedding not found" });
+      }
+      
+      res.json({ message: "Wedding deleted successfully" });
+    } catch (error) {
+      res.status(500).json({ message: "Error deleting wedding", error });
+    }
+  });
+  
+  // Timeline events routes
+  app.get("/api/weddings/:weddingId/timeline", isAuthenticated, async (req, res) => {
+    try {
+      const weddingId = parseInt(req.params.weddingId);
+      const wedding = await storage.getWedding(weddingId);
+      
+      if (!wedding) {
+        return res.status(404).json({ message: "Wedding not found" });
+      }
+      
+      const user = req.user as any;
+      
+      // If the user is not an admin, ensure they can only access their own weddings
+      if (user.role !== "admin") {
+        const couple = await storage.getCoupleByUserId(user.id);
+        if (!couple || couple.id !== wedding.coupleId) {
+          return res.status(403).json({ message: "You don't have permission to view this timeline" });
+        }
+      }
+      
+      const events = await storage.getTimelineEventsByWeddingId(weddingId);
+      res.json(events);
+    } catch (error) {
+      res.status(500).json({ message: "Error retrieving timeline events", error });
+    }
+  });
+  
+  app.post(
+    "/api/weddings/:weddingId/timeline",
+    isAdmin,
+    validateSchema(insertTimelineEventSchema),
+    async (req, res) => {
+      try {
+        const weddingId = parseInt(req.params.weddingId);
+        const wedding = await storage.getWedding(weddingId);
+        
+        if (!wedding) {
+          return res.status(404).json({ message: "Wedding not found" });
+        }
+        
+        const timelineEvent = await storage.createTimelineEvent({
+          ...req.body,
+          weddingId,
+        });
+        
+        res.status(201).json(timelineEvent);
+      } catch (error) {
+        res.status(500).json({ message: "Error creating timeline event", error });
+      }
+    }
+  );
+  
+  app.patch(
+    "/api/timeline/:id",
+    isAdmin,
+    async (req, res) => {
+      try {
+        const eventId = parseInt(req.params.id);
+        const updatedEvent = await storage.updateTimelineEvent(eventId, req.body);
+        
+        if (!updatedEvent) {
+          return res.status(404).json({ message: "Timeline event not found" });
+        }
+        
+        res.json(updatedEvent);
+      } catch (error) {
+        res.status(500).json({ message: "Error updating timeline event", error });
+      }
+    }
+  );
+  
+  // Message templates routes
+  app.get("/api/message-templates", isAuthenticated, async (_req, res) => {
+    try {
+      const templates = await storage.getAllMessageTemplates();
+      res.json(templates);
+    } catch (error) {
+      res.status(500).json({ message: "Error retrieving message templates", error });
+    }
+  });
+  
+  app.post(
+    "/api/message-templates",
+    isAdmin,
+    validateSchema(insertMessageTemplateSchema),
+    async (req, res) => {
+      try {
+        const template = await storage.createMessageTemplate(req.body);
+        res.status(201).json(template);
+      } catch (error) {
+        res.status(500).json({ message: "Error creating message template", error });
+      }
+    }
+  );
+  
+  app.patch(
+    "/api/message-templates/:id",
+    isAdmin,
+    async (req, res) => {
+      try {
+        const templateId = parseInt(req.params.id);
+        const updatedTemplate = await storage.updateMessageTemplate(templateId, req.body);
+        
+        if (!updatedTemplate) {
+          return res.status(404).json({ message: "Message template not found" });
+        }
+        
+        res.json(updatedTemplate);
+      } catch (error) {
+        res.status(500).json({ message: "Error updating message template", error });
+      }
+    }
+  );
+  
+  app.delete("/api/message-templates/:id", isAdmin, async (req, res) => {
+    try {
+      const templateId = parseInt(req.params.id);
+      const result = await storage.deleteMessageTemplate(templateId);
+      
+      if (!result) {
+        return res.status(404).json({ message: "Message template not found" });
+      }
+      
+      res.json({ message: "Message template deleted successfully" });
+    } catch (error) {
+      res.status(500).json({ message: "Error deleting message template", error });
+    }
+  });
+  
+  // Messages routes
+  app.get("/api/couples/:coupleId/messages", isAuthenticated, async (req, res) => {
+    try {
+      const coupleId = parseInt(req.params.coupleId);
+      const user = req.user as any;
+      
+      // If the user is not an admin, ensure they can only access their own messages
+      if (user.role !== "admin") {
+        const couple = await storage.getCoupleByUserId(user.id);
+        if (!couple || couple.id !== coupleId) {
+          return res.status(403).json({ message: "You don't have permission to view these messages" });
+        }
+      }
+      
+      const messages = await storage.getMessagesByCoupleId(coupleId);
+      res.json(messages);
+    } catch (error) {
+      res.status(500).json({ message: "Error retrieving messages", error });
+    }
+  });
+  
+  app.post(
+    "/api/couples/:coupleId/messages",
+    isAdmin,
+    validateSchema(insertMessageSchema),
+    async (req, res) => {
+      try {
+        const coupleId = parseInt(req.params.coupleId);
+        
+        const message = await storage.createMessage({
+          ...req.body,
+          coupleId,
+        });
+        
+        res.status(201).json(message);
+      } catch (error) {
+        res.status(500).json({ message: "Error creating message", error });
+      }
+    }
+  );
+  
+  // Helper functions for timeline events
+  async function createResidencyTimelineEvents(weddingId: number, weddingDate: Date) {
+    // Convert to JavaScript Date to manipulate
+    const weddingDay = new Date(weddingDate);
+    
+    // Initial Meeting (2 months before)
+    const initialMeetingDate = new Date(weddingDay);
+    initialMeetingDate.setMonth(weddingDay.getMonth() - 2);
+    await storage.createTimelineEvent({
+      weddingId,
+      title: "Initial Meeting",
+      description: "Discuss initial wedding requirements and confirm date.",
+      eventDate: initialMeetingDate,
+      status: "pending",
+      reminderSent: false,
+    });
+    
+    // Documents Submission (6 weeks before)
+    const documentsDate = new Date(weddingDay);
+    documentsDate.setDate(weddingDay.getDate() - 42);
+    await storage.createTimelineEvent({
+      weddingId,
+      title: "Documents Submission",
+      description: "ID documents and residency proof to be received.",
+      eventDate: documentsDate,
+      status: "pending",
+      reminderSent: false,
+    });
+    
+    // Planning Meeting (1 month before)
+    const planningDate = new Date(weddingDay);
+    planningDate.setMonth(weddingDay.getMonth() - 1);
+    await storage.createTimelineEvent({
+      weddingId,
+      title: "Planning Meeting",
+      description: "Finalize order of service and music selections.",
+      eventDate: planningDate,
+      status: "pending",
+      reminderSent: false,
+    });
+    
+    // Final Meeting (2 weeks before)
+    const finalMeetingDate = new Date(weddingDay);
+    finalMeetingDate.setDate(weddingDay.getDate() - 14);
+    await storage.createTimelineEvent({
+      weddingId,
+      title: "Final Meeting",
+      description: "Final review of ceremony details and rehearsal.",
+      eventDate: finalMeetingDate,
+      status: "pending",
+      reminderSent: false,
+    });
+    
+    // Wedding Day
+    await storage.createTimelineEvent({
+      weddingId,
+      title: "Wedding Day",
+      description: "Ceremony at the designated location.",
+      eventDate: weddingDay,
+      status: "pending",
+      reminderSent: false,
+    });
+    
+    // Certificate Issuance (1 day after)
+    const certificateDate = new Date(weddingDay);
+    certificateDate.setDate(weddingDay.getDate() + 1);
+    await storage.createTimelineEvent({
+      weddingId,
+      title: "Certificate Issuance",
+      description: "Marriage certificate to be issued and registered.",
+      eventDate: certificateDate,
+      status: "pending",
+      reminderSent: false,
+    });
+  }
+  
+  async function createBannsTimelineEvents(weddingId: number, weddingDate: Date) {
+    // Convert to JavaScript Date to manipulate
+    const weddingDay = new Date(weddingDate);
+    
+    // Initial Meeting (3 months before)
+    const initialMeetingDate = new Date(weddingDay);
+    initialMeetingDate.setMonth(weddingDay.getMonth() - 3);
+    await storage.createTimelineEvent({
+      weddingId,
+      title: "Initial Meeting",
+      description: "Discuss initial wedding requirements and confirm date.",
+      eventDate: initialMeetingDate,
+      status: "pending",
+      reminderSent: false,
+    });
+    
+    // First Banns Reading (3 Sundays before)
+    const firstBannsDate = new Date(weddingDay);
+    firstBannsDate.setDate(weddingDay.getDate() - 21);
+    await storage.createTimelineEvent({
+      weddingId,
+      title: "First Banns Reading",
+      description: "First public announcement of the marriage.",
+      eventDate: firstBannsDate,
+      status: "pending",
+      reminderSent: false,
+    });
+    
+    // Second Banns Reading (2 Sundays before)
+    const secondBannsDate = new Date(weddingDay);
+    secondBannsDate.setDate(weddingDay.getDate() - 14);
+    await storage.createTimelineEvent({
+      weddingId,
+      title: "Second Banns Reading",
+      description: "Second public announcement of the marriage.",
+      eventDate: secondBannsDate,
+      status: "pending",
+      reminderSent: false,
+    });
+    
+    // Third Banns Reading (1 Sunday before)
+    const thirdBannsDate = new Date(weddingDay);
+    thirdBannsDate.setDate(weddingDay.getDate() - 7);
+    await storage.createTimelineEvent({
+      weddingId,
+      title: "Third Banns Reading",
+      description: "Final public announcement of the marriage.",
+      eventDate: thirdBannsDate,
+      status: "pending",
+      reminderSent: false,
+    });
+    
+    // Final Meeting (3 days before)
+    const finalMeetingDate = new Date(weddingDay);
+    finalMeetingDate.setDate(weddingDay.getDate() - 3);
+    await storage.createTimelineEvent({
+      weddingId,
+      title: "Final Meeting",
+      description: "Final review of ceremony details and rehearsal.",
+      eventDate: finalMeetingDate,
+      status: "pending",
+      reminderSent: false,
+    });
+    
+    // Wedding Day
+    await storage.createTimelineEvent({
+      weddingId,
+      title: "Wedding Day",
+      description: "Ceremony at the designated location.",
+      eventDate: weddingDay,
+      status: "pending",
+      reminderSent: false,
+    });
+    
+    // Certificate Issuance (1 day after)
+    const certificateDate = new Date(weddingDay);
+    certificateDate.setDate(weddingDay.getDate() + 1);
+    await storage.createTimelineEvent({
+      weddingId,
+      title: "Certificate Issuance",
+      description: "Marriage certificate to be issued and registered.",
+      eventDate: certificateDate,
+      status: "pending",
+      reminderSent: false,
+    });
+  }
+  
+  const httpServer = createServer(app);
+  
+  return httpServer;
+}
