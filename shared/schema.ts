@@ -9,6 +9,7 @@ export const weddingRouteEnum = pgEnum('wedding_route', ['residency', 'banns']);
 export const messageTypeEnum = pgEnum('message_type', ['email', 'sms']);
 export const messageStatusEnum = pgEnum('message_status', ['draft', 'sent', 'read', 'failed']);
 export const timelineStatusEnum = pgEnum('timeline_status', ['pending', 'current', 'completed']);
+export const attendanceStatusEnum = pgEnum('attendance_status', ['present', 'absent', 'unknown']);
 
 // Users table
 export const users = pgTable("users", {
@@ -111,6 +112,31 @@ export const documents = pgTable("documents", {
   createdAt: timestamp("created_at").defaultNow(),
 });
 
+// Banns Attendance
+export const bannsAttendance = pgTable("banns_attendance", {
+  id: serial("id").primaryKey(),
+  weddingId: integer("wedding_id").references(() => weddings.id).notNull(),
+  readingNumber: integer("reading_number").notNull(), // 1, 2, or 3 for the three banns readings
+  readingDate: date("reading_date").notNull(),
+  location: text("location").notNull(),
+  attendees: integer("attendees").default(0), // Number of attendees
+  partner1Status: attendanceStatusEnum("partner1_status").notNull().default('unknown'),
+  partner2Status: attendanceStatusEnum("partner2_status").notNull().default('unknown'),
+  notes: text("notes"),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+// Attendees (people who attended banns readings)
+export const attendees = pgTable("attendees", {
+  id: serial("id").primaryKey(),
+  bannsAttendanceId: integer("banns_attendance_id").references(() => bannsAttendance.id).notNull(),
+  name: text("name").notNull(),
+  email: text("email"),
+  phone: text("phone"),
+  relation: text("relation"), // Relation to the couple: "family", "friend", etc.
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
 // Insert schemas
 export const insertUserSchema = createInsertSchema(users).omit({ id: true, createdAt: true });
 export const insertCoupleSchema = createInsertSchema(couples).omit({ id: true, createdAt: true });
@@ -120,6 +146,8 @@ export const insertMessageSchema = createInsertSchema(messages).omit({ id: true,
 export const insertTimelineEventSchema = createInsertSchema(timelineEvents).omit({ id: true, createdAt: true });
 export const insertCalendarEventSchema = createInsertSchema(calendarEvents).omit({ id: true, createdAt: true });
 export const insertDocumentSchema = createInsertSchema(documents).omit({ id: true, createdAt: true });
+export const insertBannsAttendanceSchema = createInsertSchema(bannsAttendance).omit({ id: true, createdAt: true });
+export const insertAttendeeSchema = createInsertSchema(attendees).omit({ id: true, createdAt: true });
 
 // Form schemas
 export const coupleOnboardingSchema = z.object({
@@ -181,6 +209,12 @@ export type InsertCalendarEvent = z.infer<typeof insertCalendarEventSchema>;
 
 export type Document = typeof documents.$inferSelect;
 export type InsertDocument = z.infer<typeof insertDocumentSchema>;
+
+export type BannsAttendance = typeof bannsAttendance.$inferSelect;
+export type InsertBannsAttendance = z.infer<typeof insertBannsAttendanceSchema>;
+
+export type Attendee = typeof attendees.$inferSelect;
+export type InsertAttendee = z.infer<typeof insertAttendeeSchema>;
 
 export type CoupleOnboarding = z.infer<typeof coupleOnboardingSchema>;
 export type Login = z.infer<typeof loginSchema>;

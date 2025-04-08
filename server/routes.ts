@@ -14,11 +14,14 @@ import {
   insertMessageTemplateSchema,
   insertMessageSchema,
   insertDocumentSchema,
+  insertBannsAttendanceSchema,
+  insertAttendeeSchema,
   loginSchema,
   coupleOnboardingSchema,
 } from "@shared/schema";
 import { ZodError } from "zod";
 import { fromZodError } from "zod-validation-error";
+import { sendTimelineEventNotification, sendStoredMessage, checkAndSendTimelineEventReminders } from "./services/email";
 
 export async function registerRoutes(app: Express): Promise<Server> {
   // Setup session
@@ -871,6 +874,284 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   // Initialize mock data
   initializeMockData();
+  
+  // Email notification routes
+  
+  // Send email notification for a timeline event
+  app.post("/api/timeline/:id/send-notification", isAdmin, async (req, res) => {
+    try {
+      const eventId = parseInt(req.params.id);
+      const event = await storage.getTimelineEvent(eventId);
+      
+      if (!event) {
+        return res.status(404).json({ message: "Timeline event not found" });
+      }
+      
+      const success = await sendTimelineEventNotification(event);
+      
+      if (success) {
+        // Update the event to mark reminder as sent
+        await storage.updateTimelineEvent(eventId, {
+          reminderSent: true,
+        });
+        
+        res.json({ success: true, message: "Notification sent successfully" });
+      } else {
+        res.status(500).json({ success: false, message: "Failed to send notification" });
+      }
+    } catch (error) {
+      console.error("Error sending timeline notification:", error);
+      res.status(500).json({ success: false, message: "Error sending notification", error });
+    }
+  });
+  
+  // Send stored message
+  app.post("/api/messages/:id/send", isAdmin, async (req, res) => {
+    try {
+      const messageId = parseInt(req.params.id);
+      const message = await storage.getMessage(messageId);
+      
+      if (!message) {
+        return res.status(404).json({ message: "Message not found" });
+      }
+      
+      const success = await sendStoredMessage(message);
+      
+      if (success) {
+        res.json({ success: true, message: "Message sent successfully" });
+      } else {
+        res.status(500).json({ success: false, message: "Failed to send message" });
+      }
+    } catch (error) {
+      console.error("Error sending message:", error);
+      res.status(500).json({ success: false, message: "Error sending message", error });
+    }
+  });
+  
+  // Manually trigger check for upcoming timeline events and send notifications
+  app.post("/api/notifications/send-reminders", isAdmin, async (req, res) => {
+    try {
+      await checkAndSendTimelineEventReminders();
+      res.json({ success: true, message: "Reminders check completed" });
+    } catch (error) {
+      console.error("Error checking and sending reminders:", error);
+      res.status(500).json({ success: false, message: "Error sending reminders", error });
+    }
+  });
+  
+  // BannsAttendance routes
+  app.get("/api/weddings/:weddingId/banns-attendance", isAuthenticated, async (req, res) => {
+    try {
+      const weddingId = parseInt(req.params.weddingId);
+      const wedding = await storage.getWedding(weddingId);
+      
+      if (!wedding) {
+        return res.status(404).json({ message: "Wedding not found" });
+      }
+      
+      // Only allow banns route weddings
+      if (wedding.route !== 'banns') {
+        return res.status(400).json({ message: "This wedding does not follow the banns route" });
+      }
+      
+      const user = req.user as any;
+      
+      // If the user is not an admin, ensure they can only access their own weddings
+      if (user.role !== "admin") {
+        const couple = await storage.getCoupleByUserId(user.id);
+        if (!couple || couple.id !== wedding.coupleId) {
+          return res.status(403).json({ message: "You don't have permission to view banns attendance" });
+        }
+      }
+      
+      const attendanceRecords = await storage.getBannsAttendanceByWeddingId(weddingId);
+      
+      // For each attendance record, get the attendees
+      const attendanceWithAttendees = await Promise.all(
+        attendanceRecords.map(async (record) => {
+          const attendees = await storage.getAttendeesByBannsAttendanceId(record.id);
+          return {
+            ...record,
+            attendeesList: attendees,
+          };
+        })
+      );
+      
+      res.json(attendanceWithAttendees);
+    } catch (error) {
+      res.status(500).json({ message: "Error retrieving banns attendance records", error });
+    }
+  });
+  
+  app.post(
+    "/api/weddings/:weddingId/banns-attendance",
+    isAdmin,
+    validateSchema(insertBannsAttendanceSchema),
+    async (req, res) => {
+      try {
+        const weddingId = parseInt(req.params.weddingId);
+        const wedding = await storage.getWedding(weddingId);
+        
+        if (!wedding) {
+          return res.status(404).json({ message: "Wedding not found" });
+        }
+        
+        // Only allow banns route weddings
+        if (wedding.route !== 'banns') {
+          return res.status(400).json({ message: "This wedding does not follow the banns route" });
+        }
+        
+        const bannsAttendance = await storage.createBannsAttendance({
+          ...req.body,
+          weddingId,
+        });
+        
+        res.status(201).json(bannsAttendance);
+      } catch (error) {
+        res.status(500).json({ message: "Error creating banns attendance record", error });
+      }
+    }
+  );
+  
+  app.patch(
+    "/api/banns-attendance/:id",
+    isAdmin,
+    async (req, res) => {
+      try {
+        const attendanceId = parseInt(req.params.id);
+        const updatedAttendance = await storage.updateBannsAttendance(attendanceId, req.body);
+        
+        if (!updatedAttendance) {
+          return res.status(404).json({ message: "Banns attendance record not found" });
+        }
+        
+        res.json(updatedAttendance);
+      } catch (error) {
+        res.status(500).json({ message: "Error updating banns attendance record", error });
+      }
+    }
+  );
+  
+  app.delete("/api/banns-attendance/:id", isAdmin, async (req, res) => {
+    try {
+      const attendanceId = parseInt(req.params.id);
+      const result = await storage.deleteBannsAttendance(attendanceId);
+      
+      if (!result) {
+        return res.status(404).json({ message: "Banns attendance record not found" });
+      }
+      
+      res.json({ message: "Banns attendance record deleted successfully" });
+    } catch (error) {
+      res.status(500).json({ message: "Error deleting banns attendance record", error });
+    }
+  });
+  
+  // Attendees routes
+  app.get("/api/banns-attendance/:bannsAttendanceId/attendees", isAuthenticated, async (req, res) => {
+    try {
+      const bannsAttendanceId = parseInt(req.params.bannsAttendanceId);
+      const bannsAttendance = await storage.getBannsAttendance(bannsAttendanceId);
+      
+      if (!bannsAttendance) {
+        return res.status(404).json({ message: "Banns attendance record not found" });
+      }
+      
+      const user = req.user as any;
+      
+      // If the user is not an admin, ensure they can only access their own wedding's banns attendance
+      if (user.role !== "admin") {
+        const wedding = await storage.getWedding(bannsAttendance.weddingId);
+        if (!wedding) {
+          return res.status(404).json({ message: "Related wedding not found" });
+        }
+        
+        const couple = await storage.getCoupleByUserId(user.id);
+        if (!couple || couple.id !== wedding.coupleId) {
+          return res.status(403).json({ message: "You don't have permission to view these attendees" });
+        }
+      }
+      
+      const attendees = await storage.getAttendeesByBannsAttendanceId(bannsAttendanceId);
+      res.json(attendees);
+    } catch (error) {
+      res.status(500).json({ message: "Error retrieving attendees", error });
+    }
+  });
+  
+  app.post(
+    "/api/banns-attendance/:bannsAttendanceId/attendees",
+    isAdmin,
+    validateSchema(insertAttendeeSchema),
+    async (req, res) => {
+      try {
+        const bannsAttendanceId = parseInt(req.params.bannsAttendanceId);
+        const bannsAttendance = await storage.getBannsAttendance(bannsAttendanceId);
+        
+        if (!bannsAttendance) {
+          return res.status(404).json({ message: "Banns attendance record not found" });
+        }
+        
+        const attendee = await storage.createAttendee({
+          ...req.body,
+          bannsAttendanceId,
+        });
+        
+        // Update the attendees count in the banns attendance record
+        const attendees = await storage.getAttendeesByBannsAttendanceId(bannsAttendanceId);
+        await storage.updateBannsAttendance(bannsAttendanceId, {
+          attendees: attendees.length,
+        });
+        
+        res.status(201).json(attendee);
+      } catch (error) {
+        res.status(500).json({ message: "Error adding attendee", error });
+      }
+    }
+  );
+  
+  app.patch(
+    "/api/attendees/:id",
+    isAdmin,
+    async (req, res) => {
+      try {
+        const attendeeId = parseInt(req.params.id);
+        const updatedAttendee = await storage.updateAttendee(attendeeId, req.body);
+        
+        if (!updatedAttendee) {
+          return res.status(404).json({ message: "Attendee not found" });
+        }
+        
+        res.json(updatedAttendee);
+      } catch (error) {
+        res.status(500).json({ message: "Error updating attendee", error });
+      }
+    }
+  );
+  
+  app.delete("/api/attendees/:id", isAdmin, async (req, res) => {
+    try {
+      const attendeeId = parseInt(req.params.id);
+      const attendee = await storage.getAttendee(attendeeId);
+      
+      if (!attendee) {
+        return res.status(404).json({ message: "Attendee not found" });
+      }
+      
+      // Delete the attendee
+      const result = await storage.deleteAttendee(attendeeId);
+      
+      // Update the attendees count in the banns attendance record
+      const attendees = await storage.getAttendeesByBannsAttendanceId(attendee.bannsAttendanceId);
+      await storage.updateBannsAttendance(attendee.bannsAttendanceId, {
+        attendees: attendees.length,
+      });
+      
+      res.json({ message: "Attendee deleted successfully" });
+    } catch (error) {
+      res.status(500).json({ message: "Error deleting attendee", error });
+    }
+  });
   
   const httpServer = createServer(app);
   

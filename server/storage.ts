@@ -7,6 +7,8 @@ import {
   TimelineEvent, InsertTimelineEvent, 
   CalendarEvent, InsertCalendarEvent, 
   Document, InsertDocument,
+  BannsAttendance, InsertBannsAttendance,
+  Attendee, InsertAttendee,
   WeddingWithDetails 
 } from "@shared/schema";
 
@@ -65,6 +67,20 @@ export interface IStorage {
   createDocument(document: InsertDocument): Promise<Document>;
   updateDocument(id: number, document: Partial<Document>): Promise<Document | undefined>;
   deleteDocument(id: number): Promise<boolean>;
+  
+  // BannsAttendance operations
+  getBannsAttendance(id: number): Promise<BannsAttendance | undefined>;
+  getBannsAttendanceByWeddingId(weddingId: number): Promise<BannsAttendance[]>;
+  createBannsAttendance(bannsAttendance: InsertBannsAttendance): Promise<BannsAttendance>;
+  updateBannsAttendance(id: number, bannsAttendance: Partial<BannsAttendance>): Promise<BannsAttendance | undefined>;
+  deleteBannsAttendance(id: number): Promise<boolean>;
+  
+  // Attendee operations
+  getAttendee(id: number): Promise<Attendee | undefined>;
+  getAttendeesByBannsAttendanceId(bannsAttendanceId: number): Promise<Attendee[]>;
+  createAttendee(attendee: InsertAttendee): Promise<Attendee>;
+  updateAttendee(id: number, attendee: Partial<Attendee>): Promise<Attendee | undefined>;
+  deleteAttendee(id: number): Promise<boolean>;
 }
 
 // In-memory storage implementation
@@ -77,6 +93,8 @@ export class MemStorage implements IStorage {
   private timelineEvents: Map<number, TimelineEvent>;
   private calendarEvents: Map<number, CalendarEvent>;
   private documents: Map<number, Document>;
+  private bannsAttendances: Map<number, BannsAttendance>;
+  private attendees: Map<number, Attendee>;
   
   private userIdCounter: number;
   private coupleIdCounter: number;
@@ -86,6 +104,8 @@ export class MemStorage implements IStorage {
   private timelineEventIdCounter: number;
   private calendarEventIdCounter: number;
   private documentIdCounter: number;
+  private bannsAttendanceIdCounter: number;
+  private attendeeIdCounter: number;
   
   constructor() {
     this.users = new Map();
@@ -96,6 +116,8 @@ export class MemStorage implements IStorage {
     this.timelineEvents = new Map();
     this.calendarEvents = new Map();
     this.documents = new Map();
+    this.bannsAttendances = new Map();
+    this.attendees = new Map();
     
     this.userIdCounter = 1;
     this.coupleIdCounter = 1;
@@ -105,6 +127,8 @@ export class MemStorage implements IStorage {
     this.timelineEventIdCounter = 1;
     this.calendarEventIdCounter = 1;
     this.documentIdCounter = 1;
+    this.bannsAttendanceIdCounter = 1;
+    this.attendeeIdCounter = 1;
     
     // Create admin user
     this.createUser({
@@ -417,6 +441,81 @@ export class MemStorage implements IStorage {
   
   async deleteDocument(id: number): Promise<boolean> {
     return this.documents.delete(id);
+  }
+  
+  // BannsAttendance operations
+  async getBannsAttendance(id: number): Promise<BannsAttendance | undefined> {
+    return this.bannsAttendances.get(id);
+  }
+  
+  async getBannsAttendanceByWeddingId(weddingId: number): Promise<BannsAttendance[]> {
+    return Array.from(this.bannsAttendances.values()).filter(
+      (attendance) => attendance.weddingId === weddingId,
+    );
+  }
+  
+  async createBannsAttendance(bannsAttendance: InsertBannsAttendance): Promise<BannsAttendance> {
+    const id = this.bannsAttendanceIdCounter++;
+    const newBannsAttendance: BannsAttendance = { 
+      ...bannsAttendance, 
+      id,
+      createdAt: new Date(),
+    };
+    this.bannsAttendances.set(id, newBannsAttendance);
+    return newBannsAttendance;
+  }
+  
+  async updateBannsAttendance(id: number, bannsAttendanceUpdate: Partial<BannsAttendance>): Promise<BannsAttendance | undefined> {
+    const bannsAttendance = this.bannsAttendances.get(id);
+    if (!bannsAttendance) return undefined;
+    
+    const updatedBannsAttendance = { ...bannsAttendance, ...bannsAttendanceUpdate };
+    this.bannsAttendances.set(id, updatedBannsAttendance);
+    return updatedBannsAttendance;
+  }
+  
+  async deleteBannsAttendance(id: number): Promise<boolean> {
+    // Also delete all attendees associated with this bannsAttendance
+    const attendees = await this.getAttendeesByBannsAttendanceId(id);
+    for (const attendee of attendees) {
+      await this.deleteAttendee(attendee.id);
+    }
+    return this.bannsAttendances.delete(id);
+  }
+  
+  // Attendee operations
+  async getAttendee(id: number): Promise<Attendee | undefined> {
+    return this.attendees.get(id);
+  }
+  
+  async getAttendeesByBannsAttendanceId(bannsAttendanceId: number): Promise<Attendee[]> {
+    return Array.from(this.attendees.values()).filter(
+      (attendee) => attendee.bannsAttendanceId === bannsAttendanceId,
+    );
+  }
+  
+  async createAttendee(attendee: InsertAttendee): Promise<Attendee> {
+    const id = this.attendeeIdCounter++;
+    const newAttendee: Attendee = { 
+      ...attendee, 
+      id,
+      createdAt: new Date(),
+    };
+    this.attendees.set(id, newAttendee);
+    return newAttendee;
+  }
+  
+  async updateAttendee(id: number, attendeeUpdate: Partial<Attendee>): Promise<Attendee | undefined> {
+    const attendee = this.attendees.get(id);
+    if (!attendee) return undefined;
+    
+    const updatedAttendee = { ...attendee, ...attendeeUpdate };
+    this.attendees.set(id, updatedAttendee);
+    return updatedAttendee;
+  }
+  
+  async deleteAttendee(id: number): Promise<boolean> {
+    return this.attendees.delete(id);
   }
 }
 

@@ -1,8 +1,9 @@
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { TimelineEvent } from "@/lib/types";
+import { TimelineEvent } from "@shared/schema";
 import { format, isPast, isFuture, isToday } from "date-fns";
 import { Check, Plus, Calendar, FileText } from "lucide-react";
+import { EmailNotification } from "@/components/notifications/email-notification";
 
 interface WeddingTimelineProps {
   events: TimelineEvent[];
@@ -88,15 +89,14 @@ export function WeddingTimeline({ events }: WeddingTimelineProps) {
                 </p>
                 <p className="text-sm text-gray-600">{event.description}</p>
                 
-                {isCurrentEvent && (
+                {(isCurrentEvent || event.status === "pending") && (
                   <div className="mt-2 flex justify-end">
-                    <Button
+                    <EmailNotification
+                      event={event}
                       variant="outline"
                       size="sm"
-                      className="text-primary-600 bg-primary-50 hover:bg-primary-100"
-                    >
-                      Send Reminder
-                    </Button>
+                      buttonLabel="Send Reminder"
+                    />
                   </div>
                 )}
               </div>

@@ -6,6 +6,8 @@ import { useQuery } from "@tanstack/react-query";
 import { Wedding, Couple, TimelineEvent } from "@/lib/types";
 import { useToast } from "@/hooks/use-toast";
 import { endOfMonth, startOfMonth, addMonths, isWithinInterval } from "date-fns";
+import { SendAllRemindersButton } from "@/components/notifications/email-notification";
+import { queryClient } from "@/lib/queryClient";
 
 export default function Dashboard() {
   const [filterStatus, setFilterStatus] = useState("all");
@@ -114,14 +116,30 @@ export default function Dashboard() {
   
   // Get unique officiants for filter
   const officiants = weddings
-    ? Array.from(new Set(weddings.map(w => w.officiant).filter(Boolean)))
+    ? Array.from(new Set(weddings.map(w => w.officiant).filter(Boolean) as string[]))
     : [];
   
   // Get the active wedding details
   const activeWeddingDetails = weddings?.find(w => w.id === activeWedding);
   
+  const handleReminderSuccess = () => {
+    // Invalidate the wedding query to refresh the data
+    queryClient.invalidateQueries({ queryKey: ["/api/weddings"] });
+    toast({
+      title: "Success",
+      description: "All due reminders have been sent",
+    });
+  };
+
   return (
     <div className="p-4 sm:p-6 lg:p-8">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between mb-6">
+        <h1 className="text-2xl font-bold tracking-tight">Wedding Dashboard</h1>
+        <div className="mt-3 sm:mt-0">
+          <SendAllRemindersButton onSuccess={handleReminderSuccess} />
+        </div>
+      </div>
+      
       {/* Dashboard Filters */}
       <DashboardFilter
         filterStatus={filterStatus}
