@@ -32,13 +32,13 @@ export function CalendarView({ weddings, events }: CalendarViewProps) {
   // Get events for the selected date
   const selectedDateEvents = events.filter(event => {
     if (!selectedDate) return false;
-    const eventDate = new Date(event.startDate);
+    const eventDate = parseISO(event.startDate);
     return isSameDay(eventDate, selectedDate);
   });
 
   // Get current month events for badge rendering
   const currentMonthEvents = events.filter(event => {
-    const eventDate = new Date(event.startDate);
+    const eventDate = parseISO(event.startDate);
     return isSameMonth(eventDate, currentDate);
   });
 
@@ -75,7 +75,7 @@ export function CalendarView({ weddings, events }: CalendarViewProps) {
       for (let i = 0; i < 7; i++) {
         // Get events for this day
         const dayEvents = currentMonthEvents.filter(event => {
-          const eventDate = new Date(event.startDate);
+          const eventDate = parseISO(event.startDate);
           return isSameDay(eventDate, day);
         });
         
@@ -205,7 +205,7 @@ export function CalendarView({ weddings, events }: CalendarViewProps) {
                             <span className="text-sm text-gray-600">
                               {event.allDay 
                                 ? 'All day' 
-                                : `${format(new Date(event.startDate), 'h:mm a')} - ${format(new Date(event.endDate), 'h:mm a')}`
+                                : `${format(parseISO(event.startDate), 'h:mm a')} - ${format(parseISO(event.endDate), 'h:mm a')}`
                               }
                             </span>
                           </div>
