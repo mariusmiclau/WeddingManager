@@ -22,6 +22,7 @@ import {
 import { ZodError } from "zod";
 import { fromZodError } from "zod-validation-error";
 import { sendTimelineEventNotification, sendStoredMessage, checkAndSendTimelineEventReminders } from "./services/email";
+import calendarRoutes from "./routes/calendar-routes";
 
 export async function registerRoutes(app: Express): Promise<Server> {
   // Setup session
@@ -917,6 +918,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   // Initialize mock data
   initializeMockData();
+  
+  // Register Calendar routes
+  app.use("/api", calendarRoutes);
   
   // Email notification routes
   
