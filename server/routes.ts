@@ -917,7 +917,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
   }
 
   // Initialize mock data
-  initializeMockData();
+  await initializeMockData();
+  
+  // Import and initialize calendar data
+  const { initializeCalendarData } = await import("./init-calendar-data");
+  await initializeCalendarData();
   
   // Register Calendar routes
   app.use("/api", calendarRoutes);
