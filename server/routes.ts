@@ -648,6 +648,230 @@ export async function registerRoutes(app: Express): Promise<Server> {
     });
   }
   
+  // Document routes
+  app.get("/api/weddings/:weddingId/documents", isAuthenticated, async (req, res) => {
+    try {
+      const weddingId = parseInt(req.params.weddingId);
+      const wedding = await storage.getWedding(weddingId);
+      
+      if (!wedding) {
+        return res.status(404).json({ message: "Wedding not found" });
+      }
+      
+      const user = req.user as any;
+      
+      // If the user is not an admin, ensure they can only access their own weddings
+      if (user.role !== "admin") {
+        const couple = await storage.getCoupleByUserId(user.id);
+        if (!couple || couple.id !== wedding.coupleId) {
+          return res.status(403).json({ message: "You don't have permission to view these documents" });
+        }
+      }
+      
+      const documents = await storage.getDocumentsByWeddingId(weddingId);
+      res.json(documents);
+    } catch (error) {
+      res.status(500).json({ message: "Error retrieving documents", error });
+    }
+  });
+  
+  app.post("/api/weddings/:weddingId/documents", isAuthenticated, async (req, res) => {
+    try {
+      const weddingId = parseInt(req.params.weddingId);
+      const wedding = await storage.getWedding(weddingId);
+      
+      if (!wedding) {
+        return res.status(404).json({ message: "Wedding not found" });
+      }
+      
+      const user = req.user as any;
+      
+      // If the user is not an admin, ensure they can only add documents to their own weddings
+      if (user.role !== "admin") {
+        const couple = await storage.getCoupleByUserId(user.id);
+        if (!couple || couple.id !== wedding.coupleId) {
+          return res.status(403).json({ message: "You don't have permission to add documents to this wedding" });
+        }
+      }
+      
+      // Validate the document data
+      try {
+        insertDocumentSchema.parse({
+          ...req.body,
+          weddingId
+        });
+      } catch (error) {
+        if (error instanceof ZodError) {
+          const validationError = fromZodError(error);
+          return res.status(400).json({ message: validationError.message, errors: error.format() });
+        }
+        return res.status(400).json({ message: "Invalid document data" });
+      }
+      
+      const document = await storage.createDocument({
+        ...req.body,
+        weddingId
+      });
+      
+      res.status(201).json(document);
+    } catch (error) {
+      res.status(500).json({ message: "Error uploading document", error });
+    }
+  });
+  
+  app.delete("/api/documents/:id", isAuthenticated, async (req, res) => {
+    try {
+      const documentId = parseInt(req.params.id);
+      const document = await storage.getDocument(documentId);
+      
+      if (!document) {
+        return res.status(404).json({ message: "Document not found" });
+      }
+      
+      const user = req.user as any;
+      
+      // If the user is not an admin, ensure they can only delete their own documents
+      if (user.role !== "admin") {
+        const wedding = await storage.getWedding(document.weddingId);
+        if (!wedding) {
+          return res.status(404).json({ message: "Wedding not found" });
+        }
+        
+        const couple = await storage.getCoupleByUserId(user.id);
+        if (!couple || couple.id !== wedding.coupleId) {
+          return res.status(403).json({ message: "You don't have permission to delete this document" });
+        }
+      }
+      
+      const result = await storage.deleteDocument(documentId);
+      
+      if (!result) {
+        return res.status(404).json({ message: "Document not found" });
+      }
+      
+      res.json({ message: "Document deleted successfully" });
+    } catch (error) {
+      res.status(500).json({ message: "Error deleting document", error });
+    }
+  });
+
+  // Initialize mock data for testing
+  async function initializeMockData() {
+    try {
+      // Create admin user if it doesn't exist
+      let adminUser = await storage.getUserByUsername("admin");
+      if (!adminUser) {
+        adminUser = await storage.createUser({
+          username: "admin",
+          password: "admin123",
+          email: "admin@weddingmanager.com",
+          fullName: "Admin User",
+          role: "admin",
+        });
+      }
+
+      // Create 5 test couples with weddings
+      for (let i = 1; i <= 5; i++) {
+        // Create couple user
+        const username = `couple${i}`;
+        let coupleUser = await storage.getUserByUsername(username);
+        
+        if (!coupleUser) {
+          coupleUser = await storage.createUser({
+            username,
+            password: "password123",
+            email: `couple${i}@example.com`,
+            fullName: `Couple ${i} User`,
+            role: "couple",
+          });
+          
+          // Create couple
+          const couple = await storage.createCouple({
+            userId: coupleUser.id,
+            partner1Name: `Partner ${i}A Smith`,
+            partner1Email: `partner${i}a@example.com`,
+            partner1Phone: `+44 7700 90000${i}`,
+            partner1Address: `${i}0 Main Street, London, UK`,
+            partner2Name: `Partner ${i}B Jones`,
+            partner2Email: `partner${i}b@example.com`,
+            partner2Phone: `+44 7700 80000${i}`,
+            partner2Address: `${i}2 Main Street, London, UK`,
+          });
+          
+          // Create wedding with different statuses
+          const today = new Date();
+          const weddingDate = new Date();
+          
+          // Spread weddings across the next 6 months
+          weddingDate.setMonth(today.getMonth() + i);
+          
+          // Vary wedding statuses
+          let status: "new" | "planning" | "confirmed" | "completed" | "cancelled";
+          if (i === 1) status = "new";
+          else if (i === 2) status = "planning";
+          else if (i === 3) status = "confirmed";
+          else if (i === 4) status = "completed";
+          else status = "planning";
+          
+          // Alternate between routes
+          const route = i % 2 === 0 ? "residency" : "banns";
+          
+          const wedding = await storage.createWedding({
+            coupleId: couple.id,
+            weddingDate: weddingDate,
+            weddingTime: "14:00",
+            location: `St. Mary's Church ${i}`,
+            officiant: i % 2 === 0 ? "Rev. Johnson" : "Rev. Williams",
+            status,
+            route,
+            music: i % 2 === 0 ? "Traditional organ" : "String quartet",
+            flowers: i % 2 === 0,
+            bells: i % 3 === 0,
+            receptionAtVenue: i % 2 === 1,
+            notes: `Special notes for wedding ${i}`,
+          });
+          
+          // Create timeline events based on route
+          if (route === "residency") {
+            await createResidencyTimelineEvents(wedding.id, weddingDate);
+          } else {
+            await createBannsTimelineEvents(wedding.id, weddingDate);
+          }
+          
+          // Add sample documents for each wedding
+          const documentTypes = ["id", "certificate", "contract", "application"];
+          const documentNames = ["ID Document", "Birth Certificate", "Marriage Contract", "Wedding Application"];
+          
+          for (let j = 0; j < 2; j++) {
+            const docType = documentTypes[Math.floor(Math.random() * documentTypes.length)];
+            const docName = documentNames[Math.floor(Math.random() * documentNames.length)];
+            
+            await storage.createDocument({
+              weddingId: wedding.id,
+              name: `${docName} ${j+1}`,
+              type: docType,
+              content: {
+                fileType: "application/pdf",
+                fileName: `${docName.toLowerCase().replace(/\s/g, "_")}_${j+1}.pdf`,
+                fileSize: Math.floor(Math.random() * 5000000) + 100000, // Random size between 100KB and 5MB
+                uploadDate: new Date().toISOString(),
+                description: `Sample ${docName} for wedding ${i}`,
+                uploadedBy: "System",
+              },
+            });
+          }
+        }
+      }
+      
+      console.log("Mock data initialized successfully");
+    } catch (error) {
+      console.error("Error initializing mock data:", error);
+    }
+  }
+
+  // Initialize mock data
+  initializeMockData();
+  
   const httpServer = createServer(app);
   
   return httpServer;
