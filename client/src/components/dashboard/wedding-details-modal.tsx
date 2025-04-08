@@ -1,10 +1,11 @@
 import { Button } from "@/components/ui/button";
 import { WeddingTimeline } from "@/components/timeline/wedding-timeline";
 import { DocumentList } from "@/components/documents/document-list";
+import { DocumentUpload } from "@/components/documents/document-upload";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Wedding, Couple, TimelineEvent } from "@/lib/types";
-import { X, Mail, Calendar, FileText, Edit } from "lucide-react";
+import { X, Mail, Calendar, FileText, Edit, Upload } from "lucide-react";
 
 interface WeddingDetailsModalProps {
   wedding: Wedding & {
@@ -297,8 +298,23 @@ export function WeddingDetailsModal({
 
               <TabsContent value="documents" className="p-6">
                 <div className="space-y-6">
+                  {/* Document Upload */}
+                  <div className="bg-white rounded-lg border p-6 mb-6">
+                    <div className="flex items-center justify-between mb-4">
+                      <h4 className="text-lg font-medium text-gray-900">Add Documents</h4>
+                      <div className="text-sm text-gray-500">Max size: 10MB</div>
+                    </div>
+                    <DocumentUpload 
+                      weddingId={wedding.id} 
+                      onSuccess={() => {
+                        // Refresh document list on successful upload
+                      }} 
+                    />
+                  </div>
+
                   {/* Document List */}
-                  <div className="bg-white rounded-lg">
+                  <div className="bg-white rounded-lg border p-6">
+                    <h4 className="text-lg font-medium text-gray-900 mb-4">Uploaded Documents</h4>
                     <DocumentList weddingId={wedding.id} />
                   </div>
                 </div>

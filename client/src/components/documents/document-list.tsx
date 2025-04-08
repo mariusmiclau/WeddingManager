@@ -1,9 +1,11 @@
-import { useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { 
+import { useState } from 'react';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { Document as WeddingDocument } from '@/lib/types';
+import { Button } from '@/components/ui/button';
+import { useToast } from '@/hooks/use-toast';
+import { apiRequest } from '@/lib/queryClient';
+import { Trash2, FileText, Image, File, FileArchive, Download, Eye } from 'lucide-react';
+import {
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
@@ -13,195 +15,211 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Document } from "@/lib/types";
-import { useToast } from "@/hooks/use-toast";
-import { apiRequest } from "@/lib/queryClient";
-import { FileIcon, Download, Trash2, FileText, Calendar, Info } from "lucide-react";
-import { DocumentUpload } from "./document-upload";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+  DialogClose,
+} from "@/components/ui/dialog";
 
 interface DocumentListProps {
   weddingId: number;
 }
 
-export function DocumentList({ weddingId }: DocumentListProps) {
+export const DocumentList = ({ weddingId }: DocumentListProps) => {
+  const [documentToDelete, setDocumentToDelete] = useState<number | null>(null);
+  const [previewDocument, setPreviewDocument] = useState<WeddingDocument | null>(null);
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  const [documentToDelete, setDocumentToDelete] = useState<number | null>(null);
 
-  // Fetch documents for this wedding
-  const { data: documents, isLoading, error } = useQuery<Document[]>({
+  // Fetch documents
+  const { data: documents, isLoading, error } = useQuery<WeddingDocument[]>({
     queryKey: [`/api/weddings/${weddingId}/documents`],
   });
 
-  // Handle document deletion
-  const handleDeleteDocument = async () => {
-    if (!documentToDelete) return;
-    
-    try {
-      await apiRequest(
-        'DELETE',
-        `/api/documents/${documentToDelete}`
-      );
-      
+  // Delete document mutation
+  const deleteDocumentMutation = useMutation({
+    mutationFn: async (documentId: number) => {
+      const response = await apiRequest('DELETE', `/api/documents/${documentId}`);
+      return response.json();
+    },
+    onSuccess: () => {
       toast({
-        title: "Success",
-        description: "Document deleted successfully",
+        title: 'Success',
+        description: 'Document deleted successfully',
+        variant: 'default',
       });
-      
-      // Invalidate the documents query to refetch
-      queryClient.invalidateQueries({
-        queryKey: [`/api/weddings/${weddingId}/documents`]
-      });
-    } catch (error) {
-      console.error("Error deleting document:", error);
-      toast({
-        title: "Error",
-        description: "There was a problem deleting the document. Please try again.",
-        variant: "destructive",
-      });
-    } finally {
+      queryClient.invalidateQueries({ queryKey: [`/api/weddings/${weddingId}/documents`] });
       setDocumentToDelete(null);
+    },
+    onError: (error) => {
+      toast({
+        title: 'Error',
+        description: 'Failed to delete document',
+        variant: 'destructive',
+      });
+      console.error('Error deleting document:', error);
+    },
+  });
+
+  // Function to handle document deletion
+  const handleDeleteDocument = () => {
+    if (documentToDelete !== null) {
+      deleteDocumentMutation.mutate(documentToDelete);
     }
   };
 
-  // Simulate document download
-  const handleDownload = (document: Document) => {
-    toast({
-      title: "Download Started",
-      description: `Downloading ${document.name}...`,
-    });
+  // Function to get icon based on document type
+  const getDocumentIcon = (document: WeddingDocument) => {
+    const fileType = document.content?.fileType as string || '';
     
-    // In a real app, this would trigger an actual download
-    // For this demo, we'll just show a success message after a short delay
-    setTimeout(() => {
-      toast({
-        title: "Download Complete",
-        description: `${document.name} has been downloaded.`,
-      });
-    }, 1500);
+    if (fileType.startsWith('image/')) {
+      return <Image className="h-5 w-5" />;
+    } else if (fileType === 'application/pdf') {
+      return <FileText className="h-5 w-5" />;
+    } else if (fileType.includes('wordprocessing') || fileType.includes('msword')) {
+      return <File className="h-5 w-5" />;
+    } else {
+      return <FileArchive className="h-5 w-5" />;
+    }
   };
 
-  // Document type display map
-  const documentTypeMap: Record<string, { label: string, color: string }> = {
-    id: { label: "ID Document", color: "bg-blue-100 text-blue-800" },
-    certificate: { label: "Certificate", color: "bg-green-100 text-green-800" },
-    contract: { label: "Contract", color: "bg-purple-100 text-purple-800" },
-    application: { label: "Application", color: "bg-yellow-100 text-yellow-800" },
-    other: { label: "Other", color: "bg-gray-100 text-gray-800" }
+  // Function to download document
+  const downloadDocument = (document: WeddingDocument) => {
+    const fileData = document.content?.fileData;
+    const fileName = document.content?.fileName || document.name;
+    
+    if (!fileData) return;
+    
+    const link = window.document.createElement('a');
+    link.href = fileData as string;
+    link.download = fileName as string;
+    window.document.body.appendChild(link);
+    link.click();
+    window.document.body.removeChild(link);
   };
 
-  // Format file size for display
-  const formatFileSize = (bytes: number): string => {
-    if (bytes < 1024) return `${bytes} B`;
-    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  // Function to preview document
+  const previewDocumentFile = (document: WeddingDocument) => {
+    setPreviewDocument(document);
   };
+
+  if (isLoading) {
+    return (
+      <div className="p-4 text-center">
+        <div className="animate-pulse bg-gray-200 h-10 w-full rounded mb-4"></div>
+        <div className="animate-pulse bg-gray-200 h-10 w-full rounded mb-4"></div>
+        <div className="animate-pulse bg-gray-200 h-10 w-full rounded"></div>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="p-4 text-center text-red-500">
+        Error loading documents. Please try again.
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h3 className="text-lg font-medium">Documents</h3>
-        <DocumentUpload weddingId={weddingId} />
-      </div>
-
-      {isLoading ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {[1, 2].map((i) => (
-            <div 
-              key={i} 
-              className="h-36 animate-pulse bg-gray-100 rounded-lg"
-            ></div>
-          ))}
-        </div>
-      ) : error ? (
-        <div className="bg-red-50 p-4 rounded-md text-red-800">
-          Error loading documents. Please try again.
-        </div>
-      ) : documents && documents.length > 0 ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {documents.map((document) => {
-            const fileInfo = document.content as any;
-            const docType = document.type in documentTypeMap 
-              ? documentTypeMap[document.type] 
-              : documentTypeMap.other;
-              
-            return (
-              <Card key={document.id} className="overflow-hidden">
-                <CardHeader className="p-4 pb-2 bg-gray-50">
-                  <div className="flex items-start justify-between">
+      {documents && documents.length > 0 ? (
+        <div className="rounded-md border">
+          <table className="min-w-full divide-y divide-gray-200">
+            <thead className="bg-gray-50">
+              <tr>
+                <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  Document
+                </th>
+                <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  Type
+                </th>
+                <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  Size
+                </th>
+                <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  Actions
+                </th>
+              </tr>
+            </thead>
+            <tbody className="bg-white divide-y divide-gray-200">
+              {documents.map((document) => (
+                <tr key={document.id}>
+                  <td className="px-6 py-4 whitespace-nowrap">
                     <div className="flex items-center">
-                      <FileIcon className="h-5 w-5 mr-2 text-gray-500" />
-                      <CardTitle className="text-base truncate">{document.name}</CardTitle>
+                      {getDocumentIcon(document)}
+                      <div className="ml-2">
+                        <div className="text-sm font-medium text-gray-900">
+                          {document.name}
+                        </div>
+                        <div className="text-xs text-gray-500">
+                          {new Date((document.content?.uploadDate as string) || document.createdAt).toLocaleDateString()}
+                        </div>
+                      </div>
                     </div>
-                    <Badge className={docType.color}>{docType.label}</Badge>
-                  </div>
-                </CardHeader>
-                <CardContent className="p-4 pt-3">
-                  <div className="mb-3 text-xs text-gray-500 flex items-center">
-                    <FileText className="h-3.5 w-3.5 mr-1" />
-                    <span>{fileInfo.fileName}</span>
-                  </div>
-                  
-                  <div className="flex justify-between text-xs text-gray-500 mb-3">
-                    <div className="flex items-center">
-                      <Info className="h-3.5 w-3.5 mr-1" />
-                      <span>{formatFileSize(fileInfo.fileSize)}</span>
+                  </td>
+                  <td className="px-6 py-4 whitespace-nowrap">
+                    <span className="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-blue-100 text-blue-800">
+                      {document.type}
+                    </span>
+                  </td>
+                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                    {document.content?.fileSize ? `${(document.content.fileSize as number / 1024).toFixed(2)} KB` : 'Unknown'}
+                  </td>
+                  <td className="px-6 py-4 whitespace-nowrap text-sm font-medium">
+                    <div className="flex space-x-2">
+                      {document.content?.fileData && document.content.fileType?.startsWith('image/') && (
+                        <Button 
+                          size="sm" 
+                          variant="ghost" 
+                          onClick={() => previewDocumentFile(document)}
+                        >
+                          <Eye className="h-4 w-4" />
+                        </Button>
+                      )}
+                      <Button 
+                        size="sm" 
+                        variant="ghost" 
+                        onClick={() => downloadDocument(document)}
+                      >
+                        <Download className="h-4 w-4" />
+                      </Button>
+                      <Button 
+                        size="sm" 
+                        variant="ghost" 
+                        className="text-red-500 hover:text-red-700" 
+                        onClick={() => setDocumentToDelete(document.id)}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
                     </div>
-                    <div className="flex items-center">
-                      <Calendar className="h-3.5 w-3.5 mr-1" />
-                      <span>
-                        {new Date(fileInfo.uploadDate).toLocaleDateString()}
-                      </span>
-                    </div>
-                  </div>
-                  
-                  {fileInfo.description && (
-                    <p className="text-sm text-gray-600 mb-3 line-clamp-2">{fileInfo.description}</p>
-                  )}
-                  
-                  <div className="flex justify-end space-x-2 mt-2">
-                    <Button 
-                      variant="outline" 
-                      size="sm" 
-                      className="text-xs"
-                      onClick={() => handleDownload(document)}
-                    >
-                      <Download className="h-3.5 w-3.5 mr-1" />
-                      Download
-                    </Button>
-                    <Button 
-                      variant="outline" 
-                      size="sm" 
-                      className="text-xs text-red-600 hover:text-red-700 hover:bg-red-50"
-                      onClick={() => setDocumentToDelete(document.id)}
-                    >
-                      <Trash2 className="h-3.5 w-3.5 mr-1" />
-                      Delete
-                    </Button>
-                  </div>
-                </CardContent>
-              </Card>
-            );
-          })}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       ) : (
-        <div className="bg-gray-50 border border-gray-200 rounded-lg p-8 text-center">
-          <FileText className="h-12 w-12 mx-auto text-gray-400 mb-4" />
-          <h4 className="text-lg font-medium text-gray-900 mb-1">No Documents Yet</h4>
-          <p className="text-gray-600 mb-4">
-            Upload important documents related to this wedding.
+        <div className="text-center p-8 border border-dashed rounded-md">
+          <FileText className="mx-auto h-12 w-12 text-gray-400" />
+          <h3 className="mt-2 text-sm font-medium text-gray-900">No documents</h3>
+          <p className="mt-1 text-sm text-gray-500">
+            Upload documents to securely store and manage them.
           </p>
-          <DocumentUpload weddingId={weddingId} />
         </div>
       )}
 
-      {/* Delete confirmation dialog */}
+      {/* Delete Confirmation Dialog */}
       <AlertDialog open={documentToDelete !== null} onOpenChange={(open) => !open && setDocumentToDelete(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete Document</AlertDialogTitle>
+            <AlertDialogTitle>Are you sure?</AlertDialogTitle>
             <AlertDialogDescription>
-              Are you sure you want to delete this document? This action cannot be undone.
+              This action cannot be undone. This will permanently delete the document.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -215,6 +233,41 @@ export function DocumentList({ weddingId }: DocumentListProps) {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* Document Preview Dialog */}
+      <Dialog open={previewDocument !== null} onOpenChange={(open) => !open && setPreviewDocument(null)}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>{previewDocument?.name}</DialogTitle>
+            <DialogDescription>
+              {previewDocument?.content?.description || 'Document preview'}
+            </DialogDescription>
+          </DialogHeader>
+          
+          <div className="overflow-hidden rounded-md border max-h-[500px] flex items-center justify-center bg-gray-100">
+            {previewDocument?.content?.fileData && (
+              <img 
+                src={previewDocument.content.fileData as string} 
+                alt={previewDocument.name}
+                className="max-w-full max-h-[480px] object-contain" 
+              />
+            )}
+          </div>
+          
+          <DialogFooter>
+            <Button 
+              variant="outline" 
+              onClick={() => previewDocument && downloadDocument(previewDocument)}
+            >
+              <Download className="h-4 w-4 mr-2" />
+              Download
+            </Button>
+            <DialogClose asChild>
+              <Button type="button">Close</Button>
+            </DialogClose>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
-}
+};
