@@ -1,0 +1,52 @@
+Objective:
+To scope and cost the development of an integrated, web-based platform that replicates and streamlines the current wedding project management process.
+
+Core Features:
+- User Roles and Access
+Admin (you): full access to all data and functions
+Couples: view and edit their wedding details
+
+- Couple Onboarding
+Webform replacing Google Form https://forms.gle/UBrV4AWXkkCgdEPA8 (fields for ID, contact info, preferences, etc.) Translate into Google Sheet https://docs.google.com/spreadsheets/d/13a8T22cOFS2nXIAS_re1CqpumbeAle7ouJwQw_dNTDY/edit?usp=sharing
+Intelligent routing: residency or banns, triggering different workflows
+
+- Dashboard / CRM
+One dashboard showing all weddings with filters (by date, status, priest, etc.)
+Visual timeline of actions and automated reminders
+Capsule-style track for each couple, customisable per route (residency vs banns)
+
+- Automated Comms
+Message templates (currently in Google Docs Wedding Comms https://docs.google.com/document/d/1Abnc1_wtSYI6WVXOvwduW78rhvOa4gF5BA2hTDg2lsE/edit) that trigger at specific times/stages
+Optional notifications to wedding team and couples on updates
+
+- Web-based calendar with sync to this Google calendar https://calendar.google.com/calendar/embed?src=c_652eff44f5e9533ede4712196a06c5181b27fd3e76f203bafc834b21a005635d%40group.calendar.google.com&ctz=Europe%2FLondon
+Auto-populated from couple data
+Event invites to couple, priest, verger, organist
+
+- Optional & Extras:
+Documents & Output
+Auto-generation of:
+   - Wedding ceremony script
+   - Marriage schedule and Marriage document
+  - Google mail contacts
+   - Fee invoice
+Exportable PDF or printable view
+Payments outstanding
+Bank detail capture for officiants
+Attendance tracking for banns route (e.g. monthly check-ins)
+Certificate of banns upload or tracking
+Secure document storage (ID, certificates)
+Team chat or comment log per wedding
+
+- Pain Points to Solve
+Currently, manual coordination and follow-up
+No single source of truth is visible to all parties
+No change notification or visibility for the wedding team
+
+- Basic User Flow:
+A couple (or one person) signs up on the website and fills out a form designed on our site.
+The admin will have access to a full dashboard and will be able to send calendar invites aligned with the couple's wedding schedule.
+
+- What We're Looking For:
+We believe the requirements outlined above are complete, aside from the optional add-ons and extras, which can be considered later. Our goal is to build this using a low-code or no-code platform, with minimal need for future modifications, as the core requirements are finalized.
+We're seeking a fixed-cost quote based on the described functionality. Please include technical details in your proposal, along with any relevant experience — especially if you're familiar with third-party integrations like Google Calendar and Stripe. If you have some exceptional design experience, that's good to have!
