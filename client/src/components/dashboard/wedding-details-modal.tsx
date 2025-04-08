@@ -1,5 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { WeddingTimeline } from "@/components/timeline/wedding-timeline";
+import { DocumentList } from "@/components/documents/document-list";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Wedding, Couple, TimelineEvent } from "@/lib/types";
@@ -295,8 +296,11 @@ export function WeddingDetailsModal({
               </TabsContent>
 
               <TabsContent value="documents" className="p-6">
-                <div className="bg-yellow-50 border border-yellow-100 rounded-md p-4 text-yellow-800">
-                  Wedding documents and uploaded files will be displayed here.
+                <div className="space-y-6">
+                  {/* Document List */}
+                  <div className="bg-white rounded-lg">
+                    <DocumentList weddingId={wedding.id} />
+                  </div>
                 </div>
               </TabsContent>
 

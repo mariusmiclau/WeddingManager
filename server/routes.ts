@@ -486,7 +486,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   );
   
   // Helper functions for timeline events
-  async function createResidencyTimelineEvents(weddingId: number, weddingDate: Date) {
+  async function createResidencyTimelineEvents(weddingId: number, weddingDate: Date | string) {
     // Convert to JavaScript Date to manipulate
     const weddingDay = new Date(weddingDate);
     
@@ -497,7 +497,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       weddingId,
       title: "Initial Meeting",
       description: "Discuss initial wedding requirements and confirm date.",
-      eventDate: initialMeetingDate,
+      eventDate: initialMeetingDate.toISOString(),
       status: "pending",
       reminderSent: false,
     });
@@ -509,7 +509,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       weddingId,
       title: "Documents Submission",
       description: "ID documents and residency proof to be received.",
-      eventDate: documentsDate,
+      eventDate: documentsDate.toISOString(),
       status: "pending",
       reminderSent: false,
     });
@@ -521,7 +521,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       weddingId,
       title: "Planning Meeting",
       description: "Finalize order of service and music selections.",
-      eventDate: planningDate,
+      eventDate: planningDate.toISOString(),
       status: "pending",
       reminderSent: false,
     });
@@ -533,7 +533,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       weddingId,
       title: "Final Meeting",
       description: "Final review of ceremony details and rehearsal.",
-      eventDate: finalMeetingDate,
+      eventDate: finalMeetingDate.toISOString(),
       status: "pending",
       reminderSent: false,
     });
@@ -543,7 +543,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       weddingId,
       title: "Wedding Day",
       description: "Ceremony at the designated location.",
-      eventDate: weddingDay,
+      eventDate: weddingDay.toISOString(),
       status: "pending",
       reminderSent: false,
     });
@@ -555,13 +555,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
       weddingId,
       title: "Certificate Issuance",
       description: "Marriage certificate to be issued and registered.",
-      eventDate: certificateDate,
+      eventDate: certificateDate.toISOString(),
       status: "pending",
       reminderSent: false,
     });
   }
   
-  async function createBannsTimelineEvents(weddingId: number, weddingDate: Date) {
+  async function createBannsTimelineEvents(weddingId: number, weddingDate: Date | string) {
     // Convert to JavaScript Date to manipulate
     const weddingDay = new Date(weddingDate);
     
@@ -572,7 +572,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       weddingId,
       title: "Initial Meeting",
       description: "Discuss initial wedding requirements and confirm date.",
-      eventDate: initialMeetingDate,
+      eventDate: initialMeetingDate.toISOString(),
       status: "pending",
       reminderSent: false,
     });
@@ -584,7 +584,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       weddingId,
       title: "First Banns Reading",
       description: "First public announcement of the marriage.",
-      eventDate: firstBannsDate,
+      eventDate: firstBannsDate.toISOString(),
       status: "pending",
       reminderSent: false,
     });
@@ -596,7 +596,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       weddingId,
       title: "Second Banns Reading",
       description: "Second public announcement of the marriage.",
-      eventDate: secondBannsDate,
+      eventDate: secondBannsDate.toISOString(),
       status: "pending",
       reminderSent: false,
     });
@@ -608,7 +608,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       weddingId,
       title: "Third Banns Reading",
       description: "Final public announcement of the marriage.",
-      eventDate: thirdBannsDate,
+      eventDate: thirdBannsDate.toISOString(),
       status: "pending",
       reminderSent: false,
     });
@@ -620,7 +620,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       weddingId,
       title: "Final Meeting",
       description: "Final review of ceremony details and rehearsal.",
-      eventDate: finalMeetingDate,
+      eventDate: finalMeetingDate.toISOString(),
       status: "pending",
       reminderSent: false,
     });
@@ -630,7 +630,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       weddingId,
       title: "Wedding Day",
       description: "Ceremony at the designated location.",
-      eventDate: weddingDay,
+      eventDate: weddingDay.toISOString(),
       status: "pending",
       reminderSent: false,
     });
@@ -642,7 +642,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       weddingId,
       title: "Certificate Issuance",
       description: "Marriage certificate to be issued and registered.",
-      eventDate: certificateDate,
+      eventDate: certificateDate.toISOString(),
       status: "pending",
       reminderSent: false,
     });
@@ -818,7 +818,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           
           const wedding = await storage.createWedding({
             coupleId: couple.id,
-            weddingDate: weddingDate,
+            weddingDate: weddingDate.toISOString(),
             weddingTime: "14:00",
             location: `St. Mary's Church ${i}`,
             officiant: i % 2 === 0 ? "Rev. Johnson" : "Rev. Williams",
