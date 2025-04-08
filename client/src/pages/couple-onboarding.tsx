@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import { useLocation } from "wouter";
@@ -57,9 +57,58 @@ export default function CoupleOnboardingPage() {
   const { toast } = useToast();
   const [, setLocation] = useLocation();
   
-  // Setup form with validation
+  // Setup form with step-specific validation
+  const getStepValidationSchema = (step: number) => {
+    switch (step) {
+      case 1:
+        // Only validate partner information in step 1
+        return coupleOnboardingSchema.pick({
+          partner1Name: true,
+          partner1Email: true,
+          partner2Name: true,
+          partner2Email: true,
+          partner1Phone: true,
+          partner1Address: true,
+          partner2Phone: true,
+          partner2Address: true,
+        });
+      case 2:
+        // Only validate wedding details in step 2
+        return coupleOnboardingSchema.pick({
+          weddingDate: true,
+          weddingTime: true,
+          location: true,
+          officiant: true,
+          route: true,
+        });
+      case 3:
+        // Preferences in step 3
+        return coupleOnboardingSchema.pick({
+          music: true,
+          flowers: true,
+          bells: true,
+          receptionAtVenue: true,
+          notes: true,
+        });
+      case 4:
+        // Account creation in step 4
+        return coupleOnboardingSchema.pick({
+          username: true,
+          password: true,
+          email: true,
+          fullName: true,
+        });
+      case 5:
+        // Final review - validate everything
+        return coupleOnboardingSchema;
+      default:
+        return coupleOnboardingSchema;
+    }
+  };
+
+  // Use the current step's validation schema
   const form = useForm<CoupleOnboarding>({
-    resolver: zodResolver(coupleOnboardingSchema),
+    resolver: zodResolver(getStepValidationSchema(currentStep)),
     defaultValues: {
       partner1Name: "",
       partner1Email: "",
@@ -78,6 +127,7 @@ export default function CoupleOnboardingPage() {
       email: "",
       fullName: "",
     },
+    mode: "onChange", // Validate on change for better user experience
   });
   
   // Steps configuration
@@ -89,26 +139,45 @@ export default function CoupleOnboardingPage() {
     { id: 5, title: "Review & Submit" },
   ];
   
+  // Update validation schema when step changes
+  useEffect(() => {
+    // Update the resolver with the current step's validation schema
+    form.clearErrors();
+    // Keep the current values when moving between steps
+    const currentValues = form.getValues();
+    form.reset(currentValues, {
+      keepValues: true,
+      keepErrors: false,
+      keepDirty: true,
+      keepIsSubmitted: false,
+      keepTouched: false,
+      keepDefaultValues: true,
+      keepIsValid: false,
+    });
+  }, [currentStep]);
+
   // Handle form submission for each step
   const handleStepSubmit = async (data: Partial<CoupleOnboarding>) => {
-    // Update the form data
-    const updatedFormData = { ...formData, ...data };
-    setFormData(updatedFormData);
-    
-    // Move to the next step if not on the last step
-    if (currentStep < steps.length) {
-      setCurrentStep(currentStep + 1);
-    } else {
-      try {
+    try {
+      console.log("Step data:", data);
+      // Update the form data
+      const updatedFormData = { ...formData, ...data };
+      setFormData(updatedFormData);
+      
+      // Move to the next step if not on the last step
+      if (currentStep < steps.length) {
+        setCurrentStep(currentStep + 1);
+      } else {
         // Submit the complete form data
         await submitOnboarding(updatedFormData as CoupleOnboarding);
-      } catch (error) {
-        toast({
-          title: "Error",
-          description: "There was a problem completing your registration. Please try again.",
-          variant: "destructive",
-        });
       }
+    } catch (error) {
+      console.error("Step submission error:", error);
+      toast({
+        title: "Error",
+        description: "There was a problem with the form. Please check your inputs and try again.",
+        variant: "destructive",
+      });
     }
   };
   
@@ -776,7 +845,17 @@ export default function CoupleOnboardingPage() {
                   Back
                 </Button>
                 
-                <Button type="submit" className="flex items-center">
+                <Button 
+                  type="submit" 
+                  className="flex items-center"
+                  onClick={() => {
+                    console.log("Button clicked, current form values:", form.getValues());
+                    // For debugging validation issues
+                    if (Object.keys(form.formState.errors).length > 0) {
+                      console.error("Form validation errors:", form.formState.errors);
+                    }
+                  }}
+                >
                   {currentStep < steps.length ? (
                     <>
                       Next
