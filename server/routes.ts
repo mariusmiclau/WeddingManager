@@ -372,14 +372,57 @@ export async function registerRoutes(app: Express): Promise<Server> {
   
   app.patch(
     "/api/timeline/:id",
-    isAdmin,
+    isAuthenticated,
     async (req, res) => {
       try {
         const eventId = parseInt(req.params.id);
+        const timelineEvent = await storage.getTimelineEvent(eventId);
+        
+        if (!timelineEvent) {
+          return res.status(404).json({ message: "Timeline event not found" });
+        }
+        
+        const user = req.user as any;
+        
+        // If user is not an admin, check if they can access this event
+        if (user.role !== "admin") {
+          // First get the wedding
+          const wedding = await storage.getWedding(timelineEvent.weddingId);
+          
+          if (!wedding) {
+            return res.status(404).json({ message: "Wedding not found" });
+          }
+          
+          // Check if the user is associated with this wedding
+          const couple = await storage.getCoupleByUserId(user.id);
+          
+          if (!couple || couple.id !== wedding.coupleId) {
+            return res.status(403).json({ message: "You don't have permission to update this event" });
+          }
+        }
+        
         const updatedEvent = await storage.updateTimelineEvent(eventId, req.body);
         
-        if (!updatedEvent) {
-          return res.status(404).json({ message: "Timeline event not found" });
+        // Update the next event to "current" status if current event is being completed
+        if (req.body.status === "completed") {
+          // Get all timeline events for this wedding
+          const events = await storage.getTimelineEventsByWeddingId(timelineEvent.weddingId);
+          
+          // Sort by date
+          const sortedEvents = events.sort((a, b) => 
+            new Date(a.eventDate).getTime() - new Date(b.eventDate).getTime()
+          );
+          
+          // Find the next pending event
+          const nextEvent = sortedEvents.find(event => 
+            event.status === "pending" && 
+            new Date(event.eventDate).getTime() > new Date().getTime()
+          );
+          
+          // Update the next event to "current" status
+          if (nextEvent) {
+            await storage.updateTimelineEvent(nextEvent.id, { status: "current" });
+          }
         }
         
         res.json(updatedEvent);

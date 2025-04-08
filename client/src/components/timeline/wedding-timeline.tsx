@@ -4,6 +4,8 @@ import { TimelineEvent } from "@shared/schema";
 import { format, isPast, isFuture, isToday } from "date-fns";
 import { Check, Plus, Calendar, FileText } from "lucide-react";
 import { EmailNotification } from "@/components/notifications/email-notification";
+import { CompleteEventButton } from "./complete-event-button";
+import { queryClient } from "@/lib/queryClient";
 
 interface WeddingTimelineProps {
   events: TimelineEvent[];
@@ -90,13 +92,24 @@ export function WeddingTimeline({ events }: WeddingTimelineProps) {
                 <p className="text-sm text-gray-600">{event.description}</p>
                 
                 {(isCurrentEvent || event.status === "pending") && (
-                  <div className="mt-2 flex justify-end">
+                  <div className="mt-2 flex justify-end space-x-2">
                     <EmailNotification
                       event={event}
                       variant="outline"
                       size="sm"
                       buttonLabel="Send Reminder"
                     />
+                    {(isCurrentEvent || (isPastEvent && event.status !== "completed")) && (
+                      <CompleteEventButton
+                        event={event}
+                        variant="outline"
+                        size="sm"
+                        onSuccess={() => {
+                          // Refresh the data after completing an event
+                          queryClient.invalidateQueries({ queryKey: ['/api/weddings'] });
+                        }}
+                      />
+                    )}
                   </div>
                 )}
               </div>
